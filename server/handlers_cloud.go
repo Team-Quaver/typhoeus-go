@@ -63,6 +63,7 @@ type cloudMeta struct {
 	AlbumPmid     string `json:"albumPmid"`
 	CoverQQ       bool   `json:"coverQq"`
 	LyricQQ       bool   `json:"lyricQq"`
+	LyricLrclib   bool   `json:"lyricLrclib"`
 	ScrapedAt     int64  `json:"scrapedAt"`
 	EditedMeta    bool   `json:"editedMeta"`
 	CoverManual   bool   `json:"coverManual"`
@@ -128,6 +129,7 @@ type cloudItemView struct {
 	AlbumPmid     string          `json:"albumPmid"`
 	CoverQq       bool            `json:"coverQq"`
 	LyricQq       bool            `json:"lyricQq"`
+	LyricLrclib   bool            `json:"lyricLrclib"`
 	ScrapedAt     int64           `json:"scrapedAt"`
 	EditedMeta    bool            `json:"editedMeta"`
 	CoverManual   bool            `json:"coverManual"`
@@ -157,6 +159,34 @@ func cloudCoversDir() string {
 
 func cloudLyricsDir() string {
 	return filepath.Join(cloudRoot(), "lyrics")
+}
+
+func writeCloudLyric(key, lyric, trans, roma, source string) error {
+	if err := ensureCloudDirs(); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(map[string]string{
+		"lyric":  lyric,
+		"trans":  trans,
+		"roma":   roma,
+		"source": source,
+	})
+	if err != nil {
+		return err
+	}
+	return writeCloudFile(filepath.Join(cloudLyricsDir(), key+".json"), payload, 0o600)
+}
+
+func cloudSongDuration(entry cloudEntry) int {
+	song := cloudSongObj(entry.Song)
+	if song == nil {
+		return 0
+	}
+	sec := numOf(song, "interval")
+	if sec < 1 || sec > 3600 {
+		return 0
+	}
+	return int(sec)
 }
 
 func ensureCloudDirs() error {
@@ -590,7 +620,7 @@ func (a *App) handleCloudLibrary(w http.ResponseWriter, r *http.Request) {
 			Key: e.Key, FileName: m.FileName, AddTime: m.AddTime, Matched: e.Matched,
 			Playable: playable, Title: m.Title, Artist: m.Artist, Album: m.Album,
 			SingerMid: m.SingerMid, AlbumMid: m.AlbumMid, AlbumPmid: m.AlbumPmid,
-			CoverQq: m.CoverQQ, LyricQq: m.LyricQQ, ScrapedAt: m.ScrapedAt,
+			CoverQq: m.CoverQQ, LyricQq: m.LyricQQ, LyricLrclib: m.LyricLrclib, ScrapedAt: m.ScrapedAt,
 			EditedMeta: m.EditedMeta, CoverManual: m.CoverManual,
 			LyricImport: m.LyricImport, ImportFormat: m.ImportFormat,
 			HasCover: hasCover, HasLyric: hasLyric,
@@ -758,10 +788,11 @@ func (a *App) runCloudScrape(keys []string, all bool, force bool) {
 			continue
 		}
 		m := cloudDisplayMeta(e)
-		if len(want) == 0 && !force && m.ScrapedAt > 0 && m.CoverQQ && m.LyricQQ {
+		hasLyric := m.LyricQQ || m.LyricLrclib
+		if len(want) == 0 && !force && m.ScrapedAt > 0 && m.CoverQQ && hasLyric {
 			continue
 		}
-		if len(want) == 0 && !all && m.ScrapedAt > 0 && (m.CoverQQ || m.LyricQQ) {
+		if len(want) == 0 && !all && m.ScrapedAt > 0 && (m.CoverQQ || hasLyric) {
 			continue
 		}
 		targets = append(targets, e)
@@ -802,6 +833,31 @@ func (a *App) scrapeCloudEntry(entry cloudEntry, force bool) (string, error) {
 	}
 	best, score := bestCloudSearchMatch(m, raw)
 	if best == nil || score < 3 {
+		if !m.LyricImport && (force || !m.LyricLrclib) {
+			lyric, lerr := fetchLrclibLyric(context.Background(), m.Title, m.Artist, m.Album, cloudSongDuration(entry))
+			if lerr == nil && lyric != "" {
+				if writeCloudLyric(entry.Key, lyric, "", "", "lrclib") == nil {
+					idx := a.loadCloudIndex()
+					a.cloudMu.Lock()
+					meta := idx.Items[entry.Key]
+					if meta == nil {
+						meta = &cloudMeta{Key: entry.Key}
+						idx.Items[entry.Key] = meta
+					}
+					meta.FileName = entry.FileName
+					meta.AddTime = entry.AddTime
+					meta.Matched = entry.Matched
+					meta.Playable = entry.Playable
+					meta.LyricLrclib = true
+					meta.ScrapedAt = time.Now().UnixMilli()
+					err := a.saveCloudIndexLocked()
+					a.cloudMu.Unlock()
+					if err != nil {
+						return "error", err
+					}
+				}
+			}
+		}
 		return "unmatched", nil
 	}
 	mid := strOf(best, "mid")
@@ -822,24 +878,27 @@ func (a *App) scrapeCloudEntry(entry cloudEntry, force bool) (string, error) {
 	albumObj := objOf(best, "album")
 	coverQQ := m.CoverQQ
 	lyricQQ := m.LyricQQ
-	if force || !lyricQQ {
+	lyricLrclib := m.LyricLrclib
+	if !m.LyricImport && (force || (!lyricQQ && !lyricLrclib)) {
 		lraw, lerr := a.call(false, func() (json.RawMessage, error) {
 			return a.lyric.GetLyric(mid, 1, false, true, true)
 		})
 		if lerr == nil {
 			lyric, _ := decodeLyricField(decodeObj(lraw)["lyric"]).(string)
 			if strings.TrimSpace(lyric) != "" {
-				if err := ensureCloudDirs(); err == nil {
-					trans, _ := decodeLyricField(decodeObj(lraw)["trans"]).(string)
-					roma, _ := decodeLyricField(decodeObj(lraw)["roma"]).(string)
-					payload, _ := json.Marshal(map[string]string{
-						"lyric": lyric,
-						"trans": trans,
-						"roma":  roma,
-					})
-					if writeCloudFile(filepath.Join(cloudLyricsDir(), entry.Key+".json"), payload, 0o600) == nil {
-						lyricQQ = true
-					}
+				trans, _ := decodeLyricField(decodeObj(lraw)["trans"]).(string)
+				roma, _ := decodeLyricField(decodeObj(lraw)["roma"]).(string)
+				if writeCloudLyric(entry.Key, lyric, trans, roma, "qq") == nil {
+					lyricQQ = true
+					lyricLrclib = false
+				}
+			}
+		}
+		if !lyricQQ {
+			lrLyric, lerr := fetchLrclibLyric(context.Background(), title, artist, album, cloudSongDuration(entry))
+			if lerr == nil && lrLyric != "" {
+				if writeCloudLyric(entry.Key, lrLyric, "", "", "lrclib") == nil {
+					lyricLrclib = true
 				}
 			}
 		}
@@ -882,6 +941,7 @@ func (a *App) scrapeCloudEntry(entry cloudEntry, force bool) (string, error) {
 	meta.AlbumPmid = strOf(albumObj, "pmid")
 	meta.CoverQQ = coverQQ
 	meta.LyricQQ = lyricQQ
+	meta.LyricLrclib = lyricLrclib
 	meta.ScrapedAt = time.Now().UnixMilli()
 	err = a.saveCloudIndexLocked()
 	a.cloudMu.Unlock()
@@ -891,47 +951,79 @@ func (a *App) scrapeCloudEntry(entry cloudEntry, force bool) (string, error) {
 	return "matched", nil
 }
 
-func bestCloudSearchMatch(meta cloudMeta, raw json.RawMessage) (obj, int) {
+// 与本地库同一套权重：精确项保持全权重，模糊项减半；专辑精确命中优先。
+const (
+	cloudScoreTitleExact  = 3.0
+	cloudScoreTitleFuzzy  = 1.0
+	cloudScoreArtistExact = 2.0
+	cloudScoreArtistFuzzy = 0.5
+	cloudScoreAlbumExact  = 1.0
+	cloudScoreAlbumFuzzy  = 0.25
+)
+
+func cloudMatchScore(meta cloudMeta, song obj) (float64, bool) {
+	title := normalizeCloudText(strOf(song, "title", "name"))
+	want := normalizeCloudText(meta.Title)
+	if title == "" || want == "" {
+		return 0, false
+	}
+	score := 0.0
+	switch {
+	case title == want:
+		score = cloudScoreTitleExact
+	case strings.Contains(title, want) || strings.Contains(want, title):
+		score = cloudScoreTitleFuzzy
+	default:
+		return 0, false
+	}
+	artist := normalizeCloudText(meta.Artist)
+	for _, singer := range arrOf(song, "singer") {
+		name := normalizeCloudText(strOf(asObj(singer), "name"))
+		if artist != "" && name == artist {
+			score += cloudScoreArtistExact
+			break
+		}
+		if artist != "" && name != "" && (strings.Contains(name, artist) || strings.Contains(artist, name)) {
+			score += cloudScoreArtistFuzzy
+			break
+		}
+	}
+	album := normalizeCloudText(meta.Album)
+	gotAlbum := normalizeCloudText(strOf(objOf(song, "album"), "name"))
+	albumExact := false
+	if album != "" && gotAlbum != "" {
+		if gotAlbum == album {
+			score += cloudScoreAlbumExact
+			albumExact = true
+		} else if strings.Contains(gotAlbum, album) || strings.Contains(album, gotAlbum) {
+			score += cloudScoreAlbumFuzzy
+		}
+	}
+	return score, albumExact
+}
+
+func bestCloudSearchMatch(meta cloudMeta, raw json.RawMessage) (obj, float64) {
 	d := decodeObj(raw)
 	body := objOf(d, "body")
 	list := arrOf(body, "item_song")
 	if len(list) == 0 {
 		list = arrOf(body, "song")
 	}
-	bestScore := 0
+	bestScore := 0.0
+	bestAlbumExact := false
 	var best obj
 	for _, item := range list {
 		song := asObj(item)
 		if song == nil || strOf(song, "mid") == "" {
 			continue
 		}
-		title := normalizeCloudText(strOf(song, "title", "name"))
-		want := normalizeCloudText(meta.Title)
-		if title == "" || want == "" {
+		score, albumExact := cloudMatchScore(meta, song)
+		if score < 3 {
 			continue
 		}
-		score := 0
-		if title == want {
-			score = 3
-		} else if strings.Contains(title, want) || strings.Contains(want, title) {
-			score = 2
-		} else {
-			continue
-		}
-		artist := normalizeCloudText(meta.Artist)
-		for _, singer := range arrOf(song, "singer") {
-			name := normalizeCloudText(strOf(asObj(singer), "name"))
-			if artist != "" && name == artist {
-				score += 2
-				break
-			}
-			if artist != "" && name != "" && (strings.Contains(name, artist) || strings.Contains(artist, name)) {
-				score++
-				break
-			}
-		}
-		if score > bestScore {
+		if best == nil || (albumExact && !bestAlbumExact) || (albumExact == bestAlbumExact && score > bestScore) {
 			bestScore = score
+			bestAlbumExact = albumExact
 			best = song
 		}
 	}
@@ -1225,15 +1317,20 @@ func (a *App) handleCloudLyric(w http.ResponseWriter, r *http.Request) {
 	if result["lyric"] == "" {
 		if raw, err := os.ReadFile(filepath.Join(cloudLyricsDir(), key+".json")); err == nil {
 			var lyric struct {
-				Lyric string `json:"lyric"`
-				Trans string `json:"trans"`
-				Roma  string `json:"roma"`
+				Lyric  string `json:"lyric"`
+				Trans  string `json:"trans"`
+				Roma   string `json:"roma"`
+				Source string `json:"source"`
 			}
 			if json.Unmarshal(raw, &lyric) == nil {
 				result["lyric"] = lyric.Lyric
 				result["trans"] = lyric.Trans
 				result["roma"] = lyric.Roma
-				result["source"] = "qq"
+				if lyric.Source == "lrclib" {
+					result["source"] = "lrclib"
+				} else {
+					result["source"] = "qq"
+				}
 			}
 		}
 	}
