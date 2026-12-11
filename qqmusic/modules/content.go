@@ -159,12 +159,17 @@ type CommentModule struct{ cl *qqmusic.Client }
 // NewCommentModule 构造。
 func NewCommentModule(cl *qqmusic.Client) *CommentModule { return &CommentModule{cl: cl} }
 
-// GetHotComments 歌曲热评（分页）。
-func (m *CommentModule) GetHotComments(bizID int64, page, num int) (json.RawMessage, error) {
+// GetHotComments 歌曲热评（分页）。lastSeqNo 为上一页最后一条 SeqNo（首页传空），
+// 用可变参数保持旧的三参调用（handleSongComments）不变。
+func (m *CommentModule) GetHotComments(bizID int64, page, num int, lastSeqNo ...string) (json.RawMessage, error) {
+	seq := ""
+	if len(lastSeqNo) > 0 {
+		seq = lastSeqNo[0]
+	}
 	param := qqmusic.NewJObj().
 		Set("BizType", 1).
 		Set("BizId", intToString(bizID)).
-		Set("LastCommentSeqNo", "").
+		Set("LastCommentSeqNo", seq).
 		Set("PageSize", num).
 		Set("PageNum", page-1).
 		Set("HotType", 1).
@@ -176,6 +181,103 @@ func (m *CommentModule) GetHotComments(bizID int64, page, num int) (json.RawMess
 		return nil, err
 	}
 	return qqmusic.ParseCGIData(data, nil)
+}
+
+// commentBiz 归一评论业务类型：默认歌曲（BizType=1）+ 普通歌曲子类型（BizSubType=2）。
+func commentBiz(bizType, bizSubType int) (int, int) {
+	if bizType == 0 {
+		bizType = 1
+	}
+	if bizSubType == 0 && bizType == 1 {
+		bizSubType = 2
+	}
+	return bizType, bizSubType
+}
+
+// GetCommentCount 评论总数。返回 data.response.{count,count_view,...}；
+// count_view 是面向展示的缩写（如 "10w+"），角标 99+ 口径仍用 count 数字。
+func (m *CommentModule) GetCommentCount(bizID int64, bizType, bizSubType int) (json.RawMessage, error) {
+	bizType, bizSubType = commentBiz(bizType, bizSubType)
+	req := qqmusic.NewJObj().
+		Set("biz_id", intToString(bizID)).
+		Set("biz_type", bizType)
+	if bizSubType != 0 {
+		req.Set("biz_sub_type", bizSubType)
+	}
+	param := qqmusic.NewJObj().Set("request", req)
+
+	data, err := m.cl.CgiCall("music.globalComment.CommentCountSrv", "GetCmCount", param, qqmusic.CGIOption{})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(data, nil)
+}
+
+// GetNewComments 最新评论（分页）。lastSeqNo 为上一页最后一条的 SeqNo，首页传空串。
+// 返回 data.CommentList.{Comments,HasMore,Total,NextOffset} 与 data.TotalCmNum。
+func (m *CommentModule) GetNewComments(bizID int64, page, num int, lastSeqNo string, bizType, bizSubType int) (json.RawMessage, error) {
+	bizType, bizSubType = commentBiz(bizType, bizSubType)
+	param := qqmusic.NewJObj().
+		Set("PageSize", num).
+		Set("PageNum", page-1).
+		Set("HashTagID", "").
+		Set("BizType", bizType).
+		Set("PicEnable", 1).
+		Set("LastCommentSeqNo", lastSeqNo).
+		Set("SelfSeeEnable", 1).
+		Set("BizId", intToString(bizID)).
+		Set("AudioEnable", 1)
+	if bizSubType != 0 {
+		param.Set("BizSubType", bizSubType)
+	}
+
+	data, err := m.cl.CgiCall("music.globalComment.CommentRead", "GetNewCommentList", param, qqmusic.CGIOption{})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(data, nil)
+}
+
+// AddComment 发表评论；replyCmID 非空时为回复指定评论（RepliedCmId）。需要登录。
+// 返回 data.{SubCode,Msg,AddedCmId,ParentCmId,Floor,VerifyUrl}。
+func (m *CommentModule) AddComment(bizID int64, content, replyCmID string, bizType, bizSubType int) (json.RawMessage, error) {
+	bizType, bizSubType = commentBiz(bizType, bizSubType)
+	param := qqmusic.NewJObj().
+		Set("Content", content).
+		Set("BizType", bizType).
+		Set("BizId", intToString(bizID))
+	if replyCmID != "" {
+		param.Set("RepliedCmId", replyCmID)
+	}
+	if bizSubType != 0 {
+		param.Set("BizSubType", bizSubType)
+	}
+
+	data, err := m.cl.CgiCall("music.globalComment.CommentWriteServer", "AddComment", param,
+		qqmusic.CGIOption{RequireLogin: true})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(data, nil)
+}
+
+// DelComment 删除自己的评论（评论不存在也视为成功）。需要登录。
+func (m *CommentModule) DelComment(cmID string) (json.RawMessage, error) {
+	param := qqmusic.NewJObj().Set("CommentId", cmID)
+	data, err := m.cl.CgiCall("music.globalComment.CommentWriteServer", "DelComment", param,
+		qqmusic.CGIOption{RequireLogin: true})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(data, nil)
+}
+
+// PraiseComment 点赞 / 取消点赞（旧 H5 praise fcgi，见 qqmusic.Client.PraiseCommentH5）。需要登录。
+func (m *CommentModule) PraiseComment(cmID string, praise bool) (bool, error) {
+	if _, err := m.cl.PraiseCommentH5(cmID, praise); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func intToString(v int64) string { return strconv.FormatInt(v, 10) }
