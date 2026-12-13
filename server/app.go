@@ -197,6 +197,7 @@ func (a *App) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /song/{song_id}/comments/new", a.handleCommentNew)
 	mux.HandleFunc("GET /song/{song_id}/comments/count", a.handleCommentCount)
 	mux.HandleFunc("POST /song/{song_id}/comments", a.handleCommentAdd)
+	mux.HandleFunc("GET /comment/replies", a.handleCommentReplies)
 	mux.HandleFunc("POST /comment/praise", a.handleCommentPraise)
 	mux.HandleFunc("POST /comment/delete", a.handleCommentDelete)
 	mux.HandleFunc("POST /song/like", a.handleSongLike)

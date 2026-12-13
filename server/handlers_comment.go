@@ -78,6 +78,37 @@ func (a *App) handleCommentNew(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, json.RawMessage(raw))
 }
 
+// handleCommentReplies 某条评论的回复列表（分页）。
+// GET /comment/replies?root_cm_id=&page=&num=&last_seq=
+//
+// 列表接口的 SubComments 只是预览（常只有 1 条），这里补全整条回复串。
+// page 从 1 开始；续页真正生效的是 last_seq 游标（见 GetReplyComments）。
+func (a *App) handleCommentReplies(w http.ResponseWriter, r *http.Request) {
+	rootCmID := strings.TrimSpace(r.URL.Query().Get("root_cm_id"))
+	if rootCmID == "" {
+		writeErr(w, http.StatusBadRequest, -1, "缺少评论 id")
+		return
+	}
+	page := queryInt(r, "page", 1)
+	if page < 1 {
+		page = 1
+	}
+	num := queryInt(r, "num", 10)
+	if num < 1 || num > 50 {
+		num = 10
+	}
+	lastSeq := r.URL.Query().Get("last_seq")
+
+	raw, err := a.call(false, func() (json.RawMessage, error) {
+		return a.comment.GetReplyComments(rootCmID, page, num, lastSeq)
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeOK(w, json.RawMessage(raw))
+}
+
 // handleCommentCount 评论总数 / 展示文案。
 // GET /song/{song_id}/comments/count
 // 透传上游 data：{ response: { count, count_view, ... }, cmTabType }。

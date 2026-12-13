@@ -238,6 +238,34 @@ func (m *CommentModule) GetNewComments(bizID int64, page, num int, lastSeqNo str
 	return qqmusic.ParseCGIData(data, nil)
 }
 
+// GetReplyComments 某条根评论下的回复列表（GetReplyCommentList，分页）。
+//
+// 外层评论列表里的 SubComments 只是**预览**（通常 1 条，且没有 SeqNo / PubTime），
+// 完整的子评论必须走这个接口。page 从 1 开始；续页真正生效的是游标而不是 PageNum：
+// 传上一页最后一条 SeqNo 到 LastCommentSeqNo，同时把 LastRankScore 从 "" 换成 "0"
+// （只传 SeqNo、RankScore 仍为空时上游会把第一页原样再给一遍）。HasMore 上游并不
+// 总准，由调用方按首页 Total + 已取条数（或空页）判断。
+func (m *CommentModule) GetReplyComments(rootCmID string, page, num int, lastSeqNo string) (json.RawMessage, error) {
+	rankScore := ""
+	if lastSeqNo != "" {
+		rankScore = "0"
+	}
+	param := qqmusic.NewJObj().
+		Set("RootCmId", rootCmID).
+		Set("LastCommentSeqNo", lastSeqNo).
+		Set("PageSize", num).
+		Set("LastRankScore", rankScore).
+		Set("RankType", 1).
+		Set("PicEnable", 1).
+		Set("PageNum", page-1)
+
+	data, err := m.cl.CgiCall("music.globalComment.CommentRead", "GetReplyCommentList", param, qqmusic.CGIOption{})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(data, nil)
+}
+
 // AddComment 发表评论；replyCmID 非空时为回复指定评论（RepliedCmId）。需要登录。
 // 返回 data.{SubCode,Msg,AddedCmId,ParentCmId,Floor,VerifyUrl}。
 func (m *CommentModule) AddComment(bizID int64, content, replyCmID string, bizType, bizSubType int) (json.RawMessage, error) {
