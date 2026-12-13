@@ -563,57 +563,6 @@ func (a *App) handleSonglistReorder(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{"ok": ok})
 }
 
-type songlistCreateBody struct {
-	Name string `json:"name"`
-}
-
-// handleSonglistCreate POST /songlist
-//
-// 新建自建歌单（PlaylistBaseWrite AddPlaylist）。上游把新歌单的 tid /
-// dirId / dirName 放在 data.result 里；这里归一成客户端需要的 id/dirid/title，
-// 加歌到新歌单时直接用返回的 dirid。
-func (a *App) handleSonglistCreate(w http.ResponseWriter, r *http.Request) {
-	var body songlistCreateBody
-	if !decodeBody(w, r, &body) {
-		return
-	}
-	name := strings.TrimSpace(body.Name)
-	if name == "" {
-		writeErr(w, http.StatusUnprocessableEntity, -1, "歌单名不能为空")
-		return
-	}
-	raw, err := a.call(true, func() (json.RawMessage, error) { return a.songlist.Create(name) })
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var resp struct {
-		RetCode int64 `json:"retCode"`
-		Result  struct {
-			Tid     int64  `json:"tid"`
-			DirID   int64  `json:"dirId"`
-			DirName string `json:"dirName"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		writeError(w, qqmusic.NewDataError("新建歌单响应解析失败"))
-		return
-	}
-	if resp.RetCode != 0 {
-		writeErr(w, http.StatusUnprocessableEntity, int(resp.RetCode), "新建歌单失败")
-		return
-	}
-	title := strings.TrimSpace(resp.Result.DirName)
-	if title == "" {
-		title = name
-	}
-	writeOK(w, map[string]any{
-		"id":    resp.Result.Tid,
-		"dirid": resp.Result.DirID,
-		"title": title,
-	})
-}
-
 func (a *App) handleSonglistDelete(w http.ResponseWriter, r *http.Request) {
 	// 删除自建歌单（PlaylistBaseWrite DelPlaylist，仅自建歌单可删）。
 	// 注意 dirid ≠ disstid：这里要歌单目录 ID（created-songlists 列表项的 dirid），

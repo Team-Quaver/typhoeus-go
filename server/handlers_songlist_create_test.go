@@ -55,11 +55,11 @@ func newCreateApp(t *testing.T) (*App, *createCapture) {
 	return &App{session: sess, songlist: modules.NewSonglistModule(cl)}, capture
 }
 
-// TestSonglistCreateRoute 新建歌单走 POST /songlist，上游 result.tid /
-// result.dirId / result.dirName 归一成客户端用的 id/dirid/title。
+// TestSonglistCreateRoute 新建歌单走 POST /songlist/create，上游 result.tid /
+// result.dirId / result.dirName 归一成客户端用的 ok/id/dirid/name。
 func TestSonglistCreateRoute(t *testing.T) {
 	app, capture := newCreateApp(t)
-	req := httptest.NewRequest("POST", "/songlist", strings.NewReader(`{"name":"我的新歌单"}`))
+	req := httptest.NewRequest("POST", "/songlist/create", strings.NewReader(`{"name":"我的新歌单"}`))
 	rec := httptest.NewRecorder()
 	app.Routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -68,15 +68,16 @@ func TestSonglistCreateRoute(t *testing.T) {
 	var env struct {
 		Code int `json:"code"`
 		Data struct {
+			OK    bool   `json:"ok"`
 			ID    int64  `json:"id"`
 			DirID int64  `json:"dirid"`
-			Title string `json:"title"`
+			Name  string `json:"name"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
-	if env.Code != 0 || env.Data.ID != 77 || env.Data.DirID != 9 || env.Data.Title != "我的新歌单" {
+	if env.Code != 0 || !env.Data.OK || env.Data.ID != 77 || env.Data.DirID != 9 || env.Data.Name != "我的新歌单" {
 		t.Fatalf("envelope = %s", rec.Body.String())
 	}
 	if capture.method != "AddPlaylist" || capture.param["dirName"] != "我的新歌单" {
@@ -87,7 +88,7 @@ func TestSonglistCreateRoute(t *testing.T) {
 // TestSonglistCreateRejectsEmptyName 空名字在门口拦下，不发上游。
 func TestSonglistCreateRejectsEmptyName(t *testing.T) {
 	app, capture := newCreateApp(t)
-	req := httptest.NewRequest("POST", "/songlist", strings.NewReader(`{"name":"   "}`))
+	req := httptest.NewRequest("POST", "/songlist/create", strings.NewReader(`{"name":"   "}`))
 	rec := httptest.NewRecorder()
 	app.Routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnprocessableEntity {
