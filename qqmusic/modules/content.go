@@ -213,6 +213,29 @@ func (m *CommentModule) GetCommentCount(bizID int64, bizType, bizSubType int) (j
 	return qqmusic.ParseCGIData(data, nil)
 }
 
+// GetReplyComments 某条评论下的回复列表（分页）。rootCmID 是顶层评论的 CmId，
+// 回复本身也通过 RepliedCmId 指向它。返回 data.CommentList.{Comments,HasMore,Total}。
+// 匿名可读（与热评/最新同域）。
+func (m *CommentModule) GetReplyComments(rootCmID string, page, num int, lastSeqNo string) (json.RawMessage, error) {
+	lastRankScore := ""
+	if page > 1 {
+		lastRankScore = "0"
+	}
+	param := qqmusic.NewJObj().
+		Set("RootCmId", rootCmID).
+		Set("LastCommentSeqNo", lastSeqNo).
+		Set("PageSize", num).
+		Set("LastRankScore", lastRankScore).
+		Set("RankType", 1).
+		Set("PicEnable", 1).
+		Set("PageNum", page-1)
+	data, err := m.cl.CgiCall("music.globalComment.CommentRead", "GetReplyCommentList", param, qqmusic.CGIOption{})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(data, nil)
+}
+
 // GetNewComments 最新评论（分页）。lastSeqNo 为上一页最后一条的 SeqNo，首页传空串。
 // 返回 data.CommentList.{Comments,HasMore,Total,NextOffset} 与 data.TotalCmNum。
 func (m *CommentModule) GetNewComments(bizID int64, page, num int, lastSeqNo string, bizType, bizSubType int) (json.RawMessage, error) {
