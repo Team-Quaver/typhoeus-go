@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/team-quaver/typhoeus-go/qqmusic"
@@ -579,4 +580,46 @@ func (a *App) handleSonglistDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(raw, &resp)
 	writeOK(w, map[string]any{"ok": resp.RetCode == 0})
+}
+
+type songlistCreateBody struct {
+	Name string `json:"name"`
+}
+
+// handleSonglistCreate POST /songlist/create —— 新建自建歌单（PlaylistBaseWrite AddPlaylist）。
+//
+// 上游该接口只接受歌单名 dirName（重名不会失败，服务端自动加时间戳）；QQMusicApi 与本仓
+// 都没有封面/标签/简介等歌单资料写 CGI，故这里只收 name，不臆造上游不支持的字段。
+// 成功 data 形如 {retCode, result:{tid,dirId,dirName}}；CGI 层 code=0 时业务码 retCode
+// 仍可能非零，与删除同法在 ParseCGIData 之外再核一眼兜底。
+func (a *App) handleSonglistCreate(w http.ResponseWriter, r *http.Request) {
+	var body songlistCreateBody
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		writeErr(w, http.StatusUnprocessableEntity, -1, "歌单名称不能为空")
+		return
+	}
+	raw, err := a.call(true, func() (json.RawMessage, error) { return a.songlist.Create(name) })
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var resp struct {
+		RetCode int64 `json:"retCode"`
+		Result  struct {
+			Tid     int64  `json:"tid"`
+			DirID   int64  `json:"dirId"`
+			DirName string `json:"dirName"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal(raw, &resp)
+	writeOK(w, map[string]any{
+		"ok":    resp.RetCode == 0,
+		"id":    resp.Result.Tid,
+		"dirid": resp.Result.DirID,
+		"name":  resp.Result.DirName,
+	})
 }
