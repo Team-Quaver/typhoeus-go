@@ -13,11 +13,11 @@ import (
 	"github.com/team-quaver/typhoeus-go/qqmusic/modules"
 )
 
-type replyCapture struct {
+type commentCapture struct {
 	param map[string]any
 }
 
-func (c *replyCapture) RoundTrip(r *http.Request) (*http.Response, error) {
+func (c *commentCapture) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(r.Body)
 	var payload struct {
 		Req0 struct {
@@ -38,11 +38,11 @@ func (c *replyCapture) RoundTrip(r *http.Request) (*http.Response, error) {
 	return reply(`{"code":0,"req_0":{"code":0,"data":{"CommentList":{"Comments":[],"HasMore":0,"Total":0}}}}`), nil
 }
 
-func newReplyApp(t *testing.T) (*App, *replyCapture) {
+func newCommentApp(t *testing.T) (*App, *commentCapture) {
 	t.Helper()
 	cred := &qqmusic.Credential{MusicID: 123, MusicKey: "KEY", LoginType: 2,
 		MusicKeyCreateAt: time.Now().Unix(), KeyExpiresIn: 3600}
-	capture := &replyCapture{}
+	capture := &commentCapture{}
 	cl, err := qqmusic.NewClient(cred, "", "", qqmusic.WithHTTPClient(&http.Client{Transport: capture}))
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestCommentRepliesParamAliases(t *testing.T) {
 		{"cm_id", "cm_id=1%21root%2A%2A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app, capture := newReplyApp(t)
+			app, capture := newCommentApp(t)
 			req := httptest.NewRequest("GET", "/comment/replies?"+tc.query+"&page=2&num=10", nil)
 			rec := httptest.NewRecorder()
 			app.Routes().ServeHTTP(rec, req)
@@ -75,7 +75,7 @@ func TestCommentRepliesParamAliases(t *testing.T) {
 
 // TestCommentRepliesRequiresRootID 两种叫法都缺时仍按 400 拒绝。
 func TestCommentRepliesRequiresRootID(t *testing.T) {
-	app, _ := newReplyApp(t)
+	app, _ := newCommentApp(t)
 	req := httptest.NewRequest("GET", "/comment/replies?page=1&num=10", nil)
 	rec := httptest.NewRecorder()
 	app.Routes().ServeHTTP(rec, req)

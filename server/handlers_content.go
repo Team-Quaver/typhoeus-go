@@ -329,23 +329,10 @@ func (a *App) handleSongLyric(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, normalizeLyric(raw))
 }
 
+// handleSongComments 旧的 GET /song/{song_id}/comments（无游标）兼容入口，
+// 语义与热评分页相同，直接转调 handleCommentHot，避免再维护一份取 id/分页逻辑。
 func (a *App) handleSongComments(w http.ResponseWriter, r *http.Request) {
-	songID := queryInt64(r, "song_id", 0)
-	if v := r.PathValue("song_id"); v != "" {
-		var n int64
-		fmt.Sscanf(v, "%d", &n)
-		songID = n
-	}
-	page := queryInt(r, "page", 1)
-	num := queryInt(r, "num", 20)
-	raw, err := a.call(false, func() (json.RawMessage, error) {
-		return a.comment.GetHotComments(songID, page, num)
-	})
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeOK(w, json.RawMessage(raw))
+	a.handleCommentHot(w, r)
 }
 
 // ---- 歌曲 / 歌单收藏（红心）----

@@ -16,7 +16,7 @@ import (
 // 刷新后重试时 client 已换上新 cookie。
 
 // commentPathSongID 从 /song/{song_id}/... 的路径段取数字歌曲 id，
-// 路径缺失时回退 query 的 song_id（与 handleSongComments 同口径）。
+// 路径缺失时回退 query 的 song_id（handleCommentHot / handleSongComments 共用）。
 func commentPathSongID(r *http.Request) int64 {
 	if v := r.PathValue("song_id"); v != "" {
 		var n int64
@@ -34,7 +34,7 @@ func commentBizQuery(r *http.Request) (int, int) {
 
 // handleCommentHot 热评分页（支持 LastCommentSeqNo 游标）。
 // GET /song/{song_id}/comments/hot?page=&num=&last_seq=
-// 旧的 GET /song/{song_id}/comments（无游标）仍由 handleSongComments 提供。
+// 旧的 GET /song/{song_id}/comments（无游标）仍由 handleSongComments 转调本函数。
 func (a *App) handleCommentHot(w http.ResponseWriter, r *http.Request) {
 	songID := commentPathSongID(r)
 	if songID == 0 {
