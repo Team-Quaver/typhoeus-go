@@ -83,8 +83,12 @@ func (a *App) handleCommentNew(w http.ResponseWriter, r *http.Request) {
 //
 // 列表接口的 SubComments 只是预览（常只有 1 条），这里补全整条回复串。
 // page 从 1 开始；续页真正生效的是 last_seq 游标（见 GetReplyComments）。
+// 参数名根评论 id 兼容两种叫法：quaver 客户端用 root_cm_id，quaver-astra 用 cm_id。
 func (a *App) handleCommentReplies(w http.ResponseWriter, r *http.Request) {
 	rootCmID := strings.TrimSpace(r.URL.Query().Get("root_cm_id"))
+	if rootCmID == "" {
+		rootCmID = strings.TrimSpace(r.URL.Query().Get("cm_id"))
+	}
 	if rootCmID == "" {
 		writeErr(w, http.StatusBadRequest, -1, "缺少评论 id")
 		return
