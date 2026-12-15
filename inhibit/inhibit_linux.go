@@ -79,9 +79,8 @@ func (b *linuxBackend) acquire() error {
 	}
 	if b.preferPortal() {
 		if reason := b.tryPortal(); reason != "" {
-			Logf("WARN", "%s禁止：%s，改走 Logind 直连", b.mode.label(), reason)
 			if err := b.acquireLogin1(); err != nil {
-				return fmt.Errorf("%s禁止：%s；Logind 直连也失败: %w", b.mode.label(), reason, err)
+				return fmt.Errorf("%s禁止：门户失败（%s）；Logind 直连也失败: %w", b.mode.label(), reason, err)
 			}
 		}
 		return nil
@@ -89,7 +88,6 @@ func (b *linuxBackend) acquire() error {
 
 	// ModeSleep：Hyprland 的门户可能假成功，直接 Logind 才是可靠依据。
 	if err := b.acquireLogin1(); err != nil {
-		Logf("WARN", "%s禁止：Logind 直连不可用（%v），改走 XDG 门户", b.mode.label(), err)
 		if reason := b.tryPortal(); reason != "" {
 			return fmt.Errorf("%s禁止：Logind 直连失败（%w）；门户也失败：%s", b.mode.label(), err, reason)
 		}

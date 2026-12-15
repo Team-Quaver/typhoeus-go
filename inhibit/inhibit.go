@@ -14,7 +14,7 @@ import (
 )
 
 // Logf 由宿主注入的日志钩子（stderr；默认 no-op）。level 取 "INFO"/"WARN"；
-// 只有转移与降级才打，幂等重入不刷屏。
+// 正常持有/释放不输出，只有平台异常（如释放断言失败）才告警。
 var Logf = func(_ string, format string, _ ...any) {}
 
 // Inhibitor 持有至多一个系统级电源抑制请求；Acquire/Release 幂等（重复调用 no-op）。
@@ -82,7 +82,6 @@ func (i *Inhibitor) Acquire() (bool, error) {
 		return true, err
 	}
 	i.active = true
-	Logf("INFO", "%s禁止：已持有", i.mode.label())
 	return true, nil
 }
 
@@ -95,7 +94,6 @@ func (i *Inhibitor) Release() {
 	}
 	i.backend.release()
 	i.active = false
-	Logf("INFO", "%s禁止：已释放", i.mode.label())
 }
 
 // Status 供接口层展示：supported=平台有实现；active=当前是否持有；reason=不支持时的原因文案。
