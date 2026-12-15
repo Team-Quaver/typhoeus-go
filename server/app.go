@@ -212,6 +212,7 @@ func (a *App) Routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /songlist/{dirid}/songs", a.handleSonglistDelSong)
 	mux.HandleFunc("POST /songlist/{dirid}/order", a.handleSonglistReorder)
 	mux.HandleFunc("POST /songlist/create", a.handleSonglistCreate)
+	mux.HandleFunc("POST /songlist/rename", a.handleSonglistRename)
 	mux.HandleFunc("DELETE /songlist/{dirid}", a.handleSonglistDelete)
 
 	// 搜索

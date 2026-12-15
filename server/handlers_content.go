@@ -1,11 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/team-quaver/typhoeus-go/qqmusic"
 	"github.com/team-quaver/typhoeus-go/qqmusic/modules"
@@ -609,4 +615,180 @@ func (a *App) handleSonglistCreate(w http.ResponseWriter, r *http.Request) {
 		"dirid": resp.Result.DirID,
 		"name":  resp.Result.DirName,
 	})
+}
+
+// handleSonglistRename POST /songlist/rename —— 重命名自建歌单（PlaylistBaseWrite EditPlaylist）。
+//
+// 只收 {tid, name}（参考 qq-music-api playlistRename.ts：不接受 dirId/简介/封面/可见性等，
+// 这些一律由服务端从编辑页精确读回并原样回送）。完整流程与写后校验在 modules.SonglistModule.Rename；
+// 这里只做请求形状/名称校验、登录守卫与错误映射。写阶段失败不重试（上游可能已接受）。
+func (a *App) handleSonglistRename(w http.ResponseWriter, r *http.Request) {
+	tid, name, ok := decodeSonglistRenameRequest(w, r)
+	if !ok {
+		return
+	}
+	if _, err := a.session.Require(); err != nil {
+		writeError(w, err)
+		return
+	}
+	if a.session.Credential().IsExpired() {
+		a.tryRefresh()
+	}
+	res, err := a.songlist.Rename(tid, name)
+	if err != nil {
+		var re *modules.PlaylistRenameError
+		// 写前失败（读清单/读现值）遇凭证过期可以刷新后整轮重来；写后绝不重发。
+		if errors.As(err, &re) && !re.WriteAttempted {
+			apiErr := qqmusic.AsAPIError(re.Err)
+			if (apiErr.Kind == qqmusic.ErrKindCredentialExpired || apiErr.Kind == qqmusic.ErrKindCredentialInvalid) &&
+				a.session.LoggedIn() && a.tryRefresh() {
+				res, err = a.songlist.Rename(tid, name)
+			}
+		}
+	}
+	if err != nil {
+		writeSonglistRenameError(w, tid, err)
+		return
+	}
+	writeOK(w, map[string]any{
+		"ok":       true,
+		"tid":      res.Tid,
+		"dirid":    res.DirID,
+		"name":     res.Name,
+		"verified": res.Verified,
+	})
+}
+
+// decodeSonglistRenameRequest 严格解析 {tid, name}：键必须恰好为这两个，名称非空、
+// 最长 20 个字符（按 Unicode 码点计）且不含 ASCII 控制字符；tid 只接受正整数/数字字符串。
+func decodeSonglistRenameRequest(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
+	fail := func(msg string) (int64, string, bool) {
+		writeErr(w, http.StatusBadRequest, -1, msg)
+		return 0, "", false
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
+		return fail("请求体解析失败")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return fail("请求体 JSON 格式错误")
+	}
+	if len(fields) != 2 {
+		return fail("只接受 tid 与 name")
+	}
+	tidRaw, hasTid := fields["tid"]
+	nameRaw, hasName := fields["name"]
+	if !hasTid || !hasName {
+		return fail("只接受 tid 与 name")
+	}
+	tid, ok := parseRenamePositiveInteger(tidRaw)
+	if !ok {
+		return fail("tid 必须是正整数")
+	}
+	trimmedName := bytes.TrimSpace(nameRaw)
+	if len(trimmedName) == 0 || trimmedName[0] != '"' {
+		return fail("歌单名称必须是字符串")
+	}
+	var name string
+	if err := json.Unmarshal(trimmedName, &name); err != nil {
+		return fail("歌单名称必须是字符串")
+	}
+	if strings.TrimSpace(name) == "" {
+		return fail("歌单名称不能为空")
+	}
+	if utf8.RuneCountInString(name) > 20 {
+		return fail("歌单名称最长 20 个字")
+	}
+	for _, ch := range name {
+		if ch < 32 || ch == 127 {
+			return fail("歌单名称不能包含控制字符")
+		}
+	}
+	return tid, name, true
+}
+
+func parseRenamePositiveInteger(raw json.RawMessage) (int64, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return 0, false
+	}
+	if trimmed[0] == '"' {
+		var s string
+		if json.Unmarshal(trimmed, &s) != nil || len(s) == 0 || len(s) > 15 {
+			return 0, false
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return 0, false
+			}
+		}
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n <= 0 {
+			return 0, false
+		}
+		return n, true
+	}
+	if trimmed[0] == '-' || trimmed[0] == 't' || trimmed[0] == 'f' || trimmed[0] == 'n' ||
+		trimmed[0] == '{' || trimmed[0] == '[' {
+		return 0, false
+	}
+	var n json.Number
+	if err := json.Unmarshal(trimmed, &n); err != nil {
+		return 0, false
+	}
+	if i, err := strconv.ParseInt(n.String(), 10, 64); err == nil {
+		if i <= 0 || i > 9007199254740991 {
+			return 0, false
+		}
+		return i, true
+	}
+	f, err := strconv.ParseFloat(n.String(), 64)
+	if err != nil || f <= 0 || f > 9007199254740991 || f != math.Trunc(f) {
+		return 0, false
+	}
+	return int64(f), true
+}
+
+func writeSonglistRenameError(w http.ResponseWriter, tid int64, err error) {
+	var re *modules.PlaylistRenameError
+	if !errors.As(err, &re) {
+		writeError(w, err)
+		return
+	}
+	status := http.StatusBadGateway
+	if re.Stage == modules.RenameStageInput {
+		status = http.StatusBadRequest
+	} else {
+		apiErr := qqmusic.AsAPIError(re.Err)
+		switch apiErr.Kind {
+		case qqmusic.ErrKindRatelimited:
+			status = http.StatusTooManyRequests
+		case qqmusic.ErrKindCredentialInvalid, qqmusic.ErrKindCredentialExpired:
+			status = http.StatusUnauthorized
+		}
+	}
+	payload := map[string]any{
+		"code":      -status,
+		"msg":       re.Error(),
+		"retryable": false,
+	}
+	if re.WriteAttempted {
+		payload["writeAttempted"] = true
+		payload["verification"] = "unconfirmed"
+		knownTid := re.Tid
+		if knownTid == 0 {
+			knownTid = tid
+		}
+		if knownTid > 0 {
+			payload["tid"] = knownTid
+		}
+		if re.DirID > 0 {
+			payload["dirid"] = re.DirID
+			payload["dirId"] = re.DirID
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
 }

@@ -15,7 +15,7 @@ Quaver Typhoeus 的 Golang 服务后端。替代 L-1124 版 Python API 服务端
     - 首块嗅探防「明文档位偶发下发密文」；加密流解密后嗅探验证 ekey 正确性
     - 标准 Range 中继（206/416/后缀区间），断流自动按已发字节重连续传
     
-  - **歌单**：详情、加歌/删歌、**全量重排序**（SeqSonglist）、红心收藏/取消、歌单收藏/取消；
+  - **歌单**：详情、新建/删除/重命名（EditPlaylist 写前读回其他设置、写后回读校验）、加歌/删歌、**全量重排序**（SeqSonglist）、红心收藏/取消、歌单收藏/取消；
     写接口收**读侧 Song.type 原值**，写侧枚举转换收口在 SDK（`modules.ToSonglistWriteType`，
     对齐上游 PR 306：0/1→0；5/111/112/113 原样；其余→1）
   - **每日三十首**：系统虚拟歌单 `dirid=202`（每天由服务端重新生成）
@@ -82,6 +82,8 @@ macOS `~/Library/Caches/Quaver Music`；用户可在设置页自定义位置（�
 | GET  | `/songlist/{id}/detail` | 歌单详情（每日30首走 `/recommend/daily`） |
 | POST/DELETE | `/songlist/{id}/like` | 歌单收藏/取消 |
 | POST/DELETE | `/songlist/{dirid}/songs` | 加歌/删歌（`{song_id, song_type, tid?}`） |
+| POST | `/songlist/create` | 新建自建歌单（`{name}`） |
+| POST | `/songlist/rename` | 重命名自建歌单（`{tid, name}`；校验普通自建归属、只改名称，写后读回不一致时回写失败不重试） |
 | POST | `/songlist/{dirid}/order` | 歌单全量重排序（`{tid?, songs:[{song_id, song_type}…]}`；songs 必须是**全部**歌曲的新顺序，部分提交会打乱未提交歌曲） |
 | GET  | `/songlist/fav/check` | 已收藏歌单 ID 集合 |
 | GET  | `/search` `/search/general` `/search/complete` `/search/hotkey` | 搜索域 |
