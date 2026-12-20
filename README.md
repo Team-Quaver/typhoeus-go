@@ -23,6 +23,12 @@ Quaver Typhoeus 的 Golang 服务后端。替代 L-1124 版 Python API 服务端
   - **其余**：搜索（类型/综合/补全/热搜）、榜单、专辑、歌手、歌词、热评
 - **系统集成**： MPRIS/NowPlaying/SMTC、Inhibit/电源断言、XDG 桌面门户与全局快捷键。
 
+> [!CAUTION]
+> **Fuck Anthropic, BPC**：
+>
+> 本项目禁止使用 Claude 系列模型，Claude 家族 Harness 贡献，本项目有权关闭因使用 Claude 的合并请求
+>
+
 ## 运行
 
 ```bash
