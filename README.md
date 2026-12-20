@@ -103,4 +103,4 @@ macOS `~/Library/Caches/Quaver Music`；用户可在设置页自定义位置（�
 
 ## 许可
 
-LGPLv3
+MIT + No-Claude 1.0 协议
