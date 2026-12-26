@@ -69,6 +69,7 @@ macOS `~/Library/Caches/Quaver Music`；用户可在设置页自定义位置（�
 | GET  | `/login/status` / `/login/refresh` | 登录态 / 手动刷新凭证 |
 | POST | `/login/logout` | 登出 |
 | GET  | `/user/me` `/user/vip` `/user/liked` `/user/created-songlists` `/user/fav-songlists` | 账号信息 |
+| GET  | `/user/followed-singers?page=&num=` | 关注的歌手列表（`{singers:[{mid,name,pic}], hasmore}`；page 默认 1，num 默认 20 且上限 100） |
 | GET  | `/user/cloud` | 音乐网盘（兼容上游形状；`offset`/`limit`） |
 | GET  | `/cloud/library` | 音乐网盘完整快照（条目 + 统计 + 刮削进度） |
 | GET/POST | `/cloud/scrape` | 刮削进度 / 开始刮削 `{keys?,all?,force?}` |

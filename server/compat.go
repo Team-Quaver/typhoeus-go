@@ -598,6 +598,32 @@ func normalizeFavSonglists(raw json.RawMessage) obj {
 	}
 }
 
+// normalizeFollowedSingers 关注歌手列表归一化：上游 List/HasMore（项内 MID/Name/AvatarUrl）
+// → {singers:[{mid,name,pic}], hasmore}；pic 原样透传不改协议，同页按 mid 去重。
+func normalizeFollowedSingers(raw json.RawMessage) obj {
+	d := decodeObj(raw)
+	singers := arr{}
+	seen := map[string]bool{}
+	for _, it := range arrOf(d, "List") {
+		item := asObj(it)
+		mid := strOf(item, "MID")
+		name := strOf(item, "Name")
+		if strings.TrimSpace(mid) == "" || strings.TrimSpace(name) == "" || seen[mid] {
+			continue
+		}
+		seen[mid] = true
+		singers = append(singers, obj{
+			"mid":  mid,
+			"name": name,
+			"pic":  strOf(item, "AvatarUrl"),
+		})
+	}
+	return obj{
+		"singers": singers,
+		"hasmore": boolOf(d, "HasMore"),
+	}
+}
+
 // —— 歌词（GetLyricResponse：songid←songID；lyric/trans/roma 解密）——
 func normalizeLyric(raw json.RawMessage) obj {
 	d := decodeObj(raw)

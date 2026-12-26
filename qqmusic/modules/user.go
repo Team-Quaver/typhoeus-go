@@ -80,7 +80,6 @@ func (m *UserModule) GetVipInfo() (json.RawMessage, error) {
 	return json.Marshal(info)
 }
 
-
 // credentialNumericUin 会员查询用数字 uin：优先精确的 StrMusicID，
 // 防 MusicID 解析丢精度后查到别人的会员状态。
 func credentialNumericUin(c *qqmusic.Credential) string {
@@ -129,6 +128,22 @@ func (m *UserModule) GetFavSonglist(euin string, page, num int) (json.RawMessage
 		return nil, err
 	}
 	return qqmusic.ParseCGIData(data, nil)
+}
+
+// GetFollowedSingers 关注的歌手列表（分页，euin 为当前账号加密 UIN）。
+// 与 setFollow 同走桌面端签名链路（musics.fcg + zzc + Referer + Cookie）。
+func (m *UserModule) GetFollowedSingers(euin string, page, num int) (json.RawMessage, error) {
+	param := qqmusic.NewJObj().
+		Set("HostUin", euin).
+		Set("From", num*(page-1)).
+		Set("Size", num)
+	item, err := m.cl.CgiCall("music.concern.RelationList", "GetFollowSingerList", param,
+		qqmusic.CGIOption{RequireLogin: true, Platform: qqmusic.PlatformDesktop, Sign: true,
+			Headers: map[string]string{"Referer": "https://y.qq.com/portal/player.html"}})
+	if err != nil {
+		return nil, err
+	}
+	return qqmusic.ParseCGIData(item, nil)
 }
 
 // FavSonglist 收藏歌单。已在收藏中也返回 true。

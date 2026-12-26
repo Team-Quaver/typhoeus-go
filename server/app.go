@@ -154,6 +154,7 @@ func (a *App) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /user/cloud", a.handleUserCloud)
 	mux.HandleFunc("GET /user/created-songlists", a.handleUserCreatedSonglists)
 	mux.HandleFunc("GET /user/fav-songlists", a.handleUserFavSonglists)
+	mux.HandleFunc("GET /user/followed-singers", a.handleUserFollowedSingers)
 
 	// 音乐网盘（列表/刮削/自定义歌词与封面）
 	mux.HandleFunc("GET /cloud/library", a.handleCloudLibrary)

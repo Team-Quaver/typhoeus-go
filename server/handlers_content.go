@@ -134,6 +134,32 @@ func (a *App) handleUserFavSonglists(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, normalizeFavSonglists(raw))
 }
 
+func (a *App) handleUserFollowedSingers(w http.ResponseWriter, r *http.Request) {
+	page := queryInt(r, "page", 1)
+	num := queryInt(r, "num", 20)
+	if page < 1 {
+		page = 1
+	}
+	if num < 1 {
+		num = 20
+	} else if num > 100 {
+		num = 100
+	}
+	euin, err := a.requireEuin()
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	raw, err := a.call(true, func() (json.RawMessage, error) {
+		return a.user.GetFollowedSingers(euin, page, num)
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeOK(w, normalizeFollowedSingers(raw))
+}
+
 // ===================== 歌曲 =====================
 
 // songURLItem /song/urls 请求体里的单个文件描述。
