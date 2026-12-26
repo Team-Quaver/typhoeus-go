@@ -71,7 +71,7 @@ func singerTestCred() *qqmusic.Credential {
 // TestSingerFollowParamPlatformAndSign 关注/取消关注共用同一 CGI，仅 opertype 不同；
 // 桌面 comm（ct=19 / cv=2201）、Cookie 与 musics.fcg 上的 zzc 签名缺一不可。
 func TestSingerFollowParamPlatformAndSign(t *testing.T) {
-	const mid = "0025NhlN2yWrP4"
+	const mid = "singerMid0000001"
 	cases := []struct {
 		name     string
 		call     func(*SingerModule) (bool, error)

@@ -72,7 +72,7 @@ func TestSingerFollowRoutes(t *testing.T) {
 		{http.MethodPost, 0},
 		{http.MethodDelete, 1},
 	} {
-		req := httptest.NewRequest(tc.method, "/singer/0025NhlN2yWrP4/follow", nil)
+		req := httptest.NewRequest(tc.method, "/singer/singerMid0000001/follow", nil)
 		rec := httptest.NewRecorder()
 		app.Routes().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -130,7 +130,7 @@ func TestSingerFollowEmptyMid422(t *testing.T) {
 func TestSingerFollowRequiresLogin(t *testing.T) {
 	app, capture := newSingerFollowApp(t, &qqmusic.Credential{})
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		req := httptest.NewRequest(method, "/singer/0025NhlN2yWrP4/follow", nil)
+		req := httptest.NewRequest(method, "/singer/singerMid0000001/follow", nil)
 		rec := httptest.NewRecorder()
 		app.Routes().ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnauthorized {
