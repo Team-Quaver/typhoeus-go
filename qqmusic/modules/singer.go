@@ -2,6 +2,7 @@ package modules
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/team-quaver/typhoeus-go/qqmusic"
 )
@@ -61,6 +62,48 @@ func (m *SingerModule) GetSimilar(mid string, number int) (json.RawMessage, erro
 		return nil, err
 	}
 	return qqmusic.ParseCGIData(data, nil)
+}
+
+// Follow 关注歌手。桌面端 cgi_concern_user_v2 需登录并携带 zzc 签名；
+// 子响应 code 与 data.code 均为 0 才返回 true。
+func (m *SingerModule) Follow(mid string) (bool, error) {
+	return m.setFollow(mid, 0)
+}
+
+// Unfollow 取消关注歌手。返回值口径同 Follow。
+func (m *SingerModule) Unfollow(mid string) (bool, error) {
+	return m.setFollow(mid, 1)
+}
+
+func (m *SingerModule) setFollow(mid string, operType int) (bool, error) {
+	if strings.TrimSpace(mid) == "" {
+		return false, qqmusic.NewDataError("缺少歌手 mid")
+	}
+	param := qqmusic.NewJObj().
+		Set("opertype", operType).
+		Set("source", 0).
+		Set("encrypt_singerid", 1).
+		Set("userinfo", qqmusic.NewJObj().Set("usertype", 1).Set("userid", mid))
+	item, err := m.cl.CgiCall("Concern.ConcernSystemServer", "cgi_concern_user_v2", param,
+		qqmusic.CGIOption{RequireLogin: true, Platform: qqmusic.PlatformDesktop, Sign: true})
+	if err != nil {
+		return false, err
+	}
+	data, err := qqmusic.ParseCGIData(item, nil)
+	if err != nil {
+		return false, err
+	}
+	var raw struct {
+		Code *int64 `json:"code"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil || raw.Code == nil {
+		return false, qqmusic.NewDataError("关注歌手响应缺少有效的 code")
+	}
+	if *raw.Code != 0 {
+		logWarn("关注歌手接口返回非零业务码 operType=%d code=%d", operType, *raw.Code)
+		return false, nil
+	}
+	return true, nil
 }
 
 // GetDesc 歌手描述原始响应（wiki 百科 XML + ex_info 扩展）。

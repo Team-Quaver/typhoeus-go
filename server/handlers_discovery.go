@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/team-quaver/typhoeus-go/qqmusic"
 )
@@ -340,6 +341,34 @@ func (a *App) handleSingerDesc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, payload)
+}
+
+func (a *App) handleSingerFollow(w http.ResponseWriter, r *http.Request) {
+	mid := r.PathValue("mid")
+	if strings.TrimSpace(mid) == "" {
+		writeErr(w, http.StatusUnprocessableEntity, -1, "歌手 mid 不能为空")
+		return
+	}
+	ok, err := a.call2(func() (bool, error) { return a.singer.Follow(mid) })
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{"ok": ok})
+}
+
+func (a *App) handleSingerUnfollow(w http.ResponseWriter, r *http.Request) {
+	mid := r.PathValue("mid")
+	if strings.TrimSpace(mid) == "" {
+		writeErr(w, http.StatusUnprocessableEntity, -1, "歌手 mid 不能为空")
+		return
+	}
+	ok, err := a.call2(func() (bool, error) { return a.singer.Unfollow(mid) })
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{"ok": ok})
 }
 
 // extractSingerDesc 歌手详情归一化：百科简介（wiki <desc> 优先，回退 ex_info.desc）

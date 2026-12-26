@@ -97,6 +97,7 @@ macOS `~/Library/Caches/Quaver Music`；用户可在设置页自定义位置（�
 | GET  | `/top/category` `/top/{id}/detail?period=` | 榜单（period 可回查历史周/日/实时期次） |
 | GET  | `/album/{id\|mid}/detail` `/album/{v}/songs` | 专辑 |
 | GET  | `/singer/{mid}/info` `/songs?order=` `/albums` `/similar` `/desc` | 歌手 |
+| POST/DELETE | `/singer/{mid}/follow` | 关注 / 取消关注歌手（成功 `data.ok=true`） |
 
 档位 id：`128` `320` `320ogg` `640ogg` `flac` `atmos2` `atmos51` `atmos71` `master` `dts` `atmosdb` `vinyl`。
 带 `encrypted: true` 的响应表示该流由后端不落盘解密（仅会员使用）。

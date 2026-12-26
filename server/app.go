@@ -238,6 +238,8 @@ func (a *App) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /singer/{mid}/albums", a.handleSingerAlbums)
 	mux.HandleFunc("GET /singer/{mid}/similar", a.handleSingerSimilar)
 	mux.HandleFunc("GET /singer/{mid}/desc", a.handleSingerDesc)
+	mux.HandleFunc("POST /singer/{mid}/follow", a.handleSingerFollow)
+	mux.HandleFunc("DELETE /singer/{mid}/follow", a.handleSingerUnfollow)
 
 	// 睡眠禁止（播放态由渲染层驱动；本进程持有，进程退出 OS 自动回收）
 	mux.HandleFunc("POST /inhibit", a.handleInhibit)
