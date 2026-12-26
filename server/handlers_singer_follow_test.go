@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ type singerFollowRouteCapture struct {
 	module    string
 	method    string
 	operTypes []float64
+	dataRaw   string
 }
 
 func (c *singerFollowRouteCapture) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -37,10 +39,14 @@ func (c *singerFollowRouteCapture) RoundTrip(r *http.Request) (*http.Response, e
 	if op, ok := payload.Req0.Param["opertype"].(float64); ok {
 		c.operTypes = append(c.operTypes, op)
 	}
+	dataRaw := c.dataRaw
+	if dataRaw == "" {
+		dataRaw = `{"code":0}`
+	}
 	return &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(`{"code":0,"req_0":{"code":0,"data":{"code":0}}}`)),
+		Body:       io.NopCloser(strings.NewReader(`{"code":0,"req_0":{"code":0,"data":` + dataRaw + `}}`)),
 	}, nil
 }
 
@@ -139,5 +145,33 @@ func TestSingerFollowRequiresLogin(t *testing.T) {
 	}
 	if capture.calls != 0 {
 		t.Fatalf("unauthenticated requests must not call upstream, got %d calls", capture.calls)
+	}
+}
+
+// TestSingerFollowBusinessCode400 上游 data.code 非 0 → HTTP 400 且信封 code=-1，err 不被重试。
+func TestSingerFollowBusinessCode400(t *testing.T) {
+	const bizCode = 12345
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		app, capture := newSingerFollowApp(t, loggedInSingerCred())
+		capture.dataRaw = `{"code":` + strconv.Itoa(bizCode) + `}`
+		req := httptest.NewRequest(method, "/singer/singerMid0000001/follow", nil)
+		rec := httptest.NewRecorder()
+		app.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s status=%d body=%s, want 400", method, rec.Code, rec.Body.String())
+		}
+		var env struct {
+			Code int    `json:"code"`
+			Msg  string `json:"msg"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Fatal(err)
+		}
+		if env.Code != -1 || !strings.Contains(env.Msg, strconv.Itoa(bizCode)) {
+			t.Fatalf("%s envelope = %s, want code=-1 and msg containing %d", method, rec.Body.String(), bizCode)
+		}
+		if capture.calls != 1 {
+			t.Fatalf("%s upstream calls = %d, want 1 (no retry)", method, capture.calls)
+		}
 	}
 }

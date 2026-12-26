@@ -127,16 +127,17 @@ func TestSingerFollowParamPlatformAndSign(t *testing.T) {
 	}
 }
 
-// TestSingerFollowBusinessCode data.code=0 → true；非 0 → (false, nil)，不臆造已关注成功。
+// TestSingerFollowBusinessCode data.code=0 → (true, nil)；非 0（含负数）→ (false, ErrKindCGI 错误)。
 func TestSingerFollowBusinessCode(t *testing.T) {
 	cases := []struct {
 		name string
 		data string
+		code int
 		want bool
 	}{
-		{"zero", `{"code":0}`, true},
-		{"nonzero", `{"code":12345}`, false},
-		{"negative", `{"code":-100}`, false},
+		{"zero", `{"code":0}`, 0, true},
+		{"nonzero", `{"code":12345}`, 12345, false},
+		{"negative", `{"code":-100}`, -100, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,8 +148,21 @@ func TestSingerFollowBusinessCode(t *testing.T) {
 				cap := &singerFollowCapture{dataRaw: tc.data}
 				m := newSingerModuleForTest(t, singerTestCred(), cap)
 				ok, err := call(m)
-				if err != nil || ok != tc.want {
-					t.Fatalf("data=%s: ok=%v err=%v (want %v, nil)", tc.data, ok, err, tc.want)
+				if ok != tc.want {
+					t.Fatalf("data=%s: ok=%v, want %v (err=%v)", tc.data, ok, tc.want, err)
+				}
+				if tc.want {
+					if err != nil {
+						t.Fatalf("data=%s: unexpected err=%v", tc.data, err)
+					}
+					continue
+				}
+				if err == nil {
+					t.Fatalf("data=%s: expected error, got nil", tc.data)
+				}
+				e := qqmusic.AsAPIError(err)
+				if e.Kind != qqmusic.ErrKindCGI || e.Code != tc.code || !strings.Contains(e.Message, strconv.Itoa(tc.code)) {
+					t.Fatalf("data=%s: apiErr = %+v, want ErrKindCGI code=%d and Message containing code", tc.data, e, tc.code)
 				}
 			}
 		})

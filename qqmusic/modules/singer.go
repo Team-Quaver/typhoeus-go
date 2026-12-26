@@ -2,6 +2,7 @@ package modules
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/team-quaver/typhoeus-go/qqmusic"
@@ -66,7 +67,7 @@ func (m *SingerModule) GetSimilar(mid string, number int) (json.RawMessage, erro
 
 // Follow 关注歌手。桌面端 cgi_concern_user_v2 需登录并携带 zzc 签名；
 // 同时带官方桌面端播放器页 Referer，与网页/桌面客户端请求来源保持一致。
-// 子响应 code 与 data.code 均为 0 才返回 true。
+// 子响应 code 与 data.code 均为 0 才返回 true；data.code 非 0 以 ErrKindCGI 报错。
 func (m *SingerModule) Follow(mid string) (bool, error) {
 	return m.setFollow(mid, 0)
 }
@@ -103,7 +104,16 @@ func (m *SingerModule) setFollow(mid string, operType int) (bool, error) {
 	}
 	if *raw.Code != 0 {
 		logWarn("关注歌手接口返回非零业务码 operType=%d code=%d", operType, *raw.Code)
-		return false, nil
+		msgFormat := "关注歌手失败：上游返回业务错误码 %d"
+		if operType != 0 {
+			msgFormat = "取消关注歌手失败：上游返回业务错误码 %d"
+		}
+		return false, &qqmusic.APIError{
+			Kind:    qqmusic.ErrKindCGI,
+			Code:    int(*raw.Code),
+			Message: fmt.Sprintf(msgFormat, *raw.Code),
+			Data:    string(data),
+		}
 	}
 	return true, nil
 }
