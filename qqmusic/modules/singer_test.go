@@ -18,6 +18,7 @@ type singerFollowCapture struct {
 	body    []byte
 	rawURL  string
 	cookie  string
+	referer string
 	comm    map[string]any
 	module  string
 	method  string
@@ -30,6 +31,7 @@ func (c *singerFollowCapture) RoundTrip(r *http.Request) (*http.Response, error)
 	c.calls++
 	c.rawURL = r.URL.String()
 	c.cookie = r.Header.Get("Cookie")
+	c.referer = r.Header.Get("Referer")
 	c.body, _ = io.ReadAll(r.Body)
 	var payload struct {
 		Comm map[string]any `json:"comm"`
@@ -117,6 +119,9 @@ func TestSingerFollowParamPlatformAndSign(t *testing.T) {
 			}
 			if !strings.Contains(cap.cookie, "qm_keyst=KEY") {
 				t.Fatalf("desktop request must carry credential cookies: %q", cap.cookie)
+			}
+			if cap.referer != "https://y.qq.com/portal/player.html" {
+				t.Fatalf("Referer = %q, want https://y.qq.com/portal/player.html", cap.referer)
 			}
 		})
 	}

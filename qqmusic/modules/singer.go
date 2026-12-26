@@ -65,6 +65,7 @@ func (m *SingerModule) GetSimilar(mid string, number int) (json.RawMessage, erro
 }
 
 // Follow 关注歌手。桌面端 cgi_concern_user_v2 需登录并携带 zzc 签名；
+// 同时带官方桌面端播放器页 Referer，与网页/桌面客户端请求来源保持一致。
 // 子响应 code 与 data.code 均为 0 才返回 true。
 func (m *SingerModule) Follow(mid string) (bool, error) {
 	return m.setFollow(mid, 0)
@@ -85,7 +86,8 @@ func (m *SingerModule) setFollow(mid string, operType int) (bool, error) {
 		Set("encrypt_singerid", 1).
 		Set("userinfo", qqmusic.NewJObj().Set("usertype", 1).Set("userid", mid))
 	item, err := m.cl.CgiCall("Concern.ConcernSystemServer", "cgi_concern_user_v2", param,
-		qqmusic.CGIOption{RequireLogin: true, Platform: qqmusic.PlatformDesktop, Sign: true})
+		qqmusic.CGIOption{RequireLogin: true, Platform: qqmusic.PlatformDesktop, Sign: true,
+			Headers: map[string]string{"Referer": "https://y.qq.com/portal/player.html"}})
 	if err != nil {
 		return false, err
 	}
